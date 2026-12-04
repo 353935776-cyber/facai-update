@@ -178,7 +178,13 @@ async function createViaHelper({ prompt, ratio, duration, images, model, videoRe
   if (!Array.isArray(list)) list = list ? [list] : [];
   // 工作台的提示词常引用「图1…图5」（图5 多半是站位/分镜母版），早期这里只取前 3 张，
   // 后两张根本没上传到豆包，模型只能靠文字猜画面。助手本身没有张数上限，这里放宽到 6 张。
-  for (const it of list.slice(0, 6)) {
+  // 2026-12-04：放宽到 10 —— 首帧图（承接上一镜头）在组装时排在参考图列表最后，
+  // 参考图一多（角色+场景+道具 ≥9 张）正好被切掉，客户反馈「首帧图没有添加上去」。
+  const HELPER_IMAGE_CAP = 10;
+  if (Array.isArray(list) && list.length > HELPER_IMAGE_CAP) {
+    log(`警告：参考图 ${list.length} 张超过上限 ${HELPER_IMAGE_CAP} 张，第 ${HELPER_IMAGE_CAP + 1} 张起（含排最后的首帧图）不会上传`);
+  }
+  for (const it of list.slice(0, HELPER_IMAGE_CAP)) {
     const p = await materializeImage(it, imgs.length);
     const d = p ? toDataUrl(shrinkForHelper(p)) : '';
     if (d) imgs.push(d);
