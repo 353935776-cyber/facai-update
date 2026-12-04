@@ -26,6 +26,27 @@ const core = require('./updater-core.cjs');
 /* 正式更新源：改成你自己的静态托管地址（结尾是 latest.json 或 latest.json 所在目录） */
 const DEFAULT_URL = '';
 
+/* 内置备用源（国内可用性兜底）
+ *
+ * 为什么不写在 data/update.json：那个文件是「客户自己填的地址」，热更永远不会覆盖它，
+ * 所以一旦客户机里存的还是老的 GitHub 地址，换成新托管也传不进去。
+ * 而这个文件（electron/updater.cjs）本身能被热更覆盖，改这里一次，所有已装客户
+ * 下次启动就多出一串备用源 —— 这才是「换托管不改客户端」的唯一入口。
+ *
+ * 顺序不影响结果：check() 是并发探测 + 取版本号最高的那个，慢的源不会拖住快的。
+ *
+ * 【换国内主机后怎么让老客户也切过去】
+ * 把新地址插到数组第一位即可（例如 https://<桶名>-<APPID>.cos.<地域>.myqcloud.com/xinghe-hotfix/latest.json）。
+ * 别指望改 data/update.json —— 那个文件热更不覆盖，老客户永远读不到。
+ */
+const BUILTIN_URLS = [
+  'https://cdn.jsdelivr.net/gh/353935776-cyber/facai-update@main/xinghe-hotfix/latest.json',
+  'https://fastly.jsdelivr.net/gh/353935776-cyber/facai-update@main/xinghe-hotfix/latest.json',
+  'https://ghfast.top/https://raw.githubusercontent.com/353935776-cyber/facai-update/main/xinghe-hotfix/latest.json',
+  'https://gh-proxy.com/https://raw.githubusercontent.com/353935776-cyber/facai-update/main/xinghe-hotfix/latest.json',
+  'https://raw.githubusercontent.com/353935776-cyber/facai-update/main/xinghe-hotfix/latest.json',
+];
+
 const APP_ROOT = path.resolve(__dirname, '..');
 const HEALTH_DELAY = 20000;      /* 启动后 20 秒无异常视为这次启动成功 */
 
@@ -174,6 +195,129 @@ function localRootOf(u) {
 }
 function readLocalManifest(u) {
   return JSON.parse(fs.readFileSync(path.join(localRootOf(u), 'latest.json'), 'utf8'));
+}
+
+/* ---------------- 多源调度（并发探测，谁能用用谁） ---------------- */
+
+const PROBE_TIMEOUT = 6000;      /* 单个源最多等 6 秒；并发跑，整体上限也是 6 秒 */
+
+function sourceCacheFile() { return path.join(hotfixDir(), 'source.json'); }
+
+function rememberSource(u, version) {
+  if (isLocalSource(u)) return;
+  try {
+    writeJson(sourceCacheFile(), { url: String(u), version: String(version || ''), at: Date.now() });
+  } catch { /* ignore */ }
+}
+function cachedSource() {
+  const j = readJson(sourceCacheFile(), null);
+  const u = j && j.url ? String(j.url) : '';
+  if (!u || isLocalSource(u)) return '';
+  if (Date.now() - (Number(j.at) || 0) > 7 * 24 * 3600 * 1000) return '';   /* 一周没成功过就不再优先 */
+  return u;
+}
+
+/* 真正参与检查的全部源：客户配置 → 内置备用源 → 上次成功的排最前。
+ * 去重是必须的：客户配置里往往已经写了一份和内置完全一样的 jsDelivr 地址。 */
+function effectiveUrls(cfg) {
+  const list = [];
+  const push = (u) => {
+    const s = String(u || '').trim();
+    if (s && list.indexOf(s) < 0) list.push(s);
+  };
+  const hot = cachedSource();
+  if (hot) push(hot);
+  for (const u of (cfg && cfg.urls) || []) push(u);
+  push(cfg && cfg.url);
+  for (const u of BUILTIN_URLS) push(u);
+  if (!list.length && DEFAULT_URL) push(DEFAULT_URL);
+  return list;
+}
+
+/* 探一个源：能取到、能验签才算可用。错误一律吞掉返回结果，不抛。 */
+async function probeSource(u, secret) {
+  const t0 = Date.now();
+  const ms = () => Date.now() - t0;
+  try {
+    const m = isLocalSource(u) ? readLocalManifest(u) : await withTimeout(core.fetchJson(bust(u)), PROBE_TIMEOUT, '更新源');
+    const sig = core.verifyManifest(m, secret);
+    if (!sig.ok) return { url: u, ok: false, ms: ms(), error: `清单校验失败（${sig.reason}）` };
+    return { url: u, ok: true, ms: ms(), version: String(m.version), manifest: m };
+  } catch (e) {
+    const msg = (e && e.message) || String(e);
+    /* 超时/连不上是常态（国内访问 raw.githubusercontent），日志里点一句就够 */
+    log('源不可用', u, msg);
+    return { url: u, ok: false, ms: ms(), error: msg };
+  }
+}
+
+/* 并发探测所有源，返回按「版本号从高到低、同版本取更快」排好的结果。
+ * 取最高版本而不是「第一个响应」：jsDelivr 常缓存旧清单，先响不代表最新。
+ *
+ * 提前收工的条件（opts.from 给了才生效）：已经探到比本机新的版本。
+ * 既然有得装，就没必要再等那些挂在防火墙后面、要 6 秒才超时的源；
+ * 反过来，若探到现在「已是最新」，必须等所有源都回话 —— 否则一个缓存了旧清单的
+ * CDN 先回来说「没新版」，就会把真正的新版盖掉。 */
+function collectSources(urls, secret, opts) {
+  const opt = opts || {};
+  const grace = Number.isFinite(opt.grace) ? opt.grace : 600;
+  const from = String(opt.from || '');
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const rows = new Array(urls.length);
+    let pending = urls.length;
+    let done = false;
+    let graceTimer = null;
+    let hardTimer = null;
+    const settle = () => {
+      if (done) return;
+      done = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      if (hardTimer) clearTimeout(hardTimer);
+      const got = rows.filter(Boolean);
+      const good = got.filter((r) => r.ok);
+      good.sort((a, b) => core.cmpVersion(b.version, a.version) || a.ms - b.ms);
+      resolve({ best: good[0] || null, good, rows: got, elapsed: Date.now() - t0 });
+    };
+    if (!urls.length) { settle(); return; }
+    hardTimer = setTimeout(settle, PROBE_TIMEOUT + 500);
+    urls.forEach((u, i) => {
+      probeSource(u, secret).then((r) => {
+        rows[i] = r;
+        pending -= 1;
+        if (pending <= 0) { settle(); return; }
+        if (graceTimer || !from) return;
+        const best = rows.filter((x) => x && x.ok).sort((a, b) => core.cmpVersion(b.version, a.version))[0];
+        if (best && core.cmpVersion(best.version, from) > 0) graceTimer = setTimeout(settle, grace);
+      }).catch(() => { pending -= 1; if (pending <= 0) settle(); });
+    });
+  });
+}
+
+/* 给客服/客户用的源诊断：每个源通不通、多少毫秒、看到的是哪个版本。
+ * 客户说「更新不了」时，让他点一下「源诊断」把结果截图发来就能定位。 */
+async function diag() {
+  const cfg = readCfg();
+  const urls = effectiveUrls(cfg);
+  const secret = require('./license.cjs').secret();
+  const { rows, elapsed } = await collectSources(urls, secret);
+  return {
+    ok: true,
+    version: localVersion(),
+    elapsed,
+    configured: cfg.urls.length > 0,
+    source: cfg.source,
+    rows: rows
+      .map((r) => ({
+        url: r.url,
+        host: isLocalSource(r.url) ? '本地目录' : String(r.url).replace(/^https?:\/\//i, '').split('/')[0],
+        ok: !!r.ok,
+        ms: r.ms,
+        version: r.version || '',
+        error: r.error || '',
+      }))
+      .sort((a, b) => (b.ok ? 1 : 0) - (a.ok ? 1 : 0) || a.ms - b.ms),
+  };
 }
 
 function localVersion() {
@@ -385,10 +529,12 @@ function bootGuard() {
 function info() {
   const cfg = readCfg();
   const st = readJson(stateFile(), null);
+  const urls = effectiveUrls(cfg);
   return {
-    configured: cfg.urls.length > 0,
+    configured: urls.length > 0,
     url: cfg.url,
     urls: cfg.urls,
+    sources: urls.length,
     source: cfg.source,
     auto: cfg.auto,
     version: localVersion(),
@@ -399,40 +545,27 @@ function info() {
 async function check({ silent = true } = {}) {
   if (running) return { ok: false, reason: 'busy', message: '正在检查中' };
   const cfg = readCfg();
-  if (!cfg.urls.length) return { ok: false, reason: 'noconfig', message: '未配置更新地址' };
+  const urls = effectiveUrls(cfg);
+  if (!urls.length) return { ok: false, reason: 'noconfig', message: '未配置更新地址' };
   running = true;
   try {
     const secret = require('./license.cjs').secret();
     const from = localVersion();
-    /* 依次试每个更新源：取清单 → 验签 → 比版本。第一个可用的拿来用；
-     * 其余源在下载文件超时/校验不符时由 downloadAll 自动顶上。 */
-    let picked = null;
-    let lastErr = '';
-    let upToDate = null;
-    for (const u of cfg.urls) {
-      try {
-        const m = isLocalSource(u)
-          ? readLocalManifest(u)
-          : await withTimeout(core.fetchJson(bust(u)), 8000, '更新源');
-        const sig = core.verifyManifest(m, secret);
-        if (!sig.ok) { lastErr = `清单校验失败（${sig.reason}）`; log(u, lastErr); continue; }
-        if (core.cmpVersion(m.version, from) <= 0) {
-          /* 不一定真没更新：CDN 可能还缓存着旧清单，继续问后面的源 */
-          if (!upToDate) upToDate = { ok: true, upToDate: true, version: from, latest: String(m.version), source: u };
-          continue;
-        }
-        picked = { url: u, manifest: m };
-        break;
-      } catch (e) {
-        lastErr = (e && e.message) || String(e);
-        log('更新源不可用', u, lastErr);
-      }
+    /* 并发探测所有源（客户配置 + 内置备用），取版本号最高且验签通过的那个。
+     * 以前是一个个试、每个 8 秒超时，国内遇到 GitHub 黑洞要卡 30 秒以上才放弃；
+     * 现在整体上限 6 秒，且慢源不会拖住快源。 */
+    const { best, rows, elapsed } = await collectSources(urls, secret, { from });
+    const alive = rows.filter((r) => r.ok).length;
+    log(`探测 ${urls.length} 个源，用时 ${elapsed}ms，可用 ${alive} 个`);
+    if (!best) {
+      const first = rows.find((r) => !r.ok) || {};
+      return { ok: false, reason: 'network', message: `所有更新源都不可用（${first.error || '无响应'}）` };
     }
-    if (!picked) {
-      if (upToDate) return upToDate;
-      return { ok: false, reason: 'network', message: `所有更新源都不可用（${lastErr}）` };
+    if (core.cmpVersion(best.version, from) <= 0) {
+      return { ok: true, upToDate: true, version: from, latest: best.version, source: best.url };
     }
-    const manifest = picked.manifest;
+    const manifest = best.manifest;
+    rememberSource(best.url, best.version);
     const need = core.diffFiles(APP_ROOT, manifest);
     if (!need.length) {
       /* 文件都一样但版本号更高：把 state 里的版本对齐，免得每次启动都问 */
@@ -464,8 +597,8 @@ async function check({ silent = true } = {}) {
         if (r.response !== 0) return { ok: true, skipped: true };
       }
     }
-    /* 选中的源排第一，其余作备用：某个文件在这个源上超时或校验不过就自动换下一个 */
-    const ordered = { ...cfg, urls: [picked.url, ...cfg.urls.filter((u) => u !== picked.url)] };
+    /* 选中的源排第一，其余（含内置备用）留着：某个文件在这个源上超时或校验不过就自动换下一个 */
+    const ordered = { ...cfg, urls: [best.url, ...urls.filter((u) => u !== best.url)] };
     const applied = await apply(manifest, need, ordered, from);
     if (!applied.ok) {
       if (!silent) {
@@ -519,6 +652,6 @@ function init(opts = {}) {
 }
 
 module.exports = {
-  init, check, info, setUrl, rollback, localVersion, dataDir, hotfixDir,
-  _test: { normalizeUrls, cfgUrls, validUrl, bust, versioned, downloadAll },
+  init, check, info, setUrl, rollback, localVersion, dataDir, hotfixDir, diag,
+  _test: { normalizeUrls, cfgUrls, validUrl, bust, versioned, downloadAll, effectiveUrls, collectSources, probeSource },
 };

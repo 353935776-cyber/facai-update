@@ -1,14 +1,9 @@
 {
-  "version": "1.0.29",
-  "notes": "1.0.29：豆包次数口径对齐真实额度——① doubao-seedance-2-0-fast 每个账号每天免费 2 次、mini 5 次，工作台顶部说明改成真实额度；② 新增账号 / 编辑账号 / 批量改次数的默认每日限额由 5 改为 2；③ 老账号没填每日限额时按 2 次算，不会当成无限次数一直生成；④ 失败/取消也计入已用：豆包是「提交即扣」，以前助手失败会回退次数，界面看着没扣、实际额度已经没了，现在网关会把这一次补回去；⑤ 账号列表的「今日 x/y」每 6 秒自动刷新，不用再手点「刷新」；⑥ 账号只是在冷却时不再误报「次数用完」；⑦ 含 1.0.28 修复：每日 0 点自动清零、额度用完的账号当天自动拉黑（徽标「次数用完」）",
-  "pubDate": "2026-11-26T11:54:15.942Z",
+  "version": "1.0.21",
+  "notes": "1.0.21：修复导入后角色/场景/道具显示 role_xxx 空壳（只补名、不跨集补描述词）；修复自定义 Gemini 中转聊天报「模型返回为空」；移除设置页 API 平台配置面板；国内网络自动更新；每集完全独立；账号备份/恢复支持 txt",
+  "pubDate": "2026-11-16T10:45:46.010Z",
   "fileBase": "files/",
   "files": [
-    {
-      "path": "app/asset-name-guard.js",
-      "size": 8614,
-      "sha256": "527b117039e50d3571e01eaab3ad886d90a98496b19abfaefdda3320bfd81fbd"
-    },
     {
       "path": "app/assets/banana-B3i94Uiq.js",
       "size": 12856,
@@ -46,13 +41,13 @@
     },
     {
       "path": "app/assets/DoubaoWorkbenchView-DaTSxDZR.js",
-      "size": 28520,
-      "sha256": "e2d9d35d73590369d8ad196ff8fb35f83932338db6f4385c23f298f57c44b289"
+      "size": 27170,
+      "sha256": "63b6c5046d4652d9644546ef58cd87740d4cf131fb889954ca94463ff8c99b6f"
     },
     {
       "path": "app/assets/DoubaoWorkbenchView-nmkGv5Kf.css",
-      "size": 14751,
-      "sha256": "32213679faac1758010e2f52b83c1e3a097ae2504cbeb7a1acd403ee37ed5217"
+      "size": 14672,
+      "sha256": "ee9fd36667814d7d4effc304f350b99c31b830ad64528a15b0442e9e43478f5f"
     },
     {
       "path": "app/assets/EpisodeListView-ByxoZ2xy.js",
@@ -266,8 +261,8 @@
     },
     {
       "path": "app/assets/StoryboardWorkbenchView-CD3VF2eP.js",
-      "size": 780973,
-      "sha256": "92212f2686bb224e81927b024fbc9d8297c842bd65e93b7f59daabc2036cd871"
+      "size": 779857,
+      "sha256": "36ee63efb9f1dd1cb927fe1c442796f0cb54f1b323864b3a1ef5ce86eade1ee5"
     },
     {
       "path": "app/assets/style-panel-v2.js",
@@ -331,8 +326,8 @@
     },
     {
       "path": "app/update-badge.js",
-      "size": 11156,
-      "sha256": "7aa1816baafdbaf897faca55ef1823da355d67731ae46859f75637788ef94e80"
+      "size": 13594,
+      "sha256": "998a5f3748166aae28b64c2cdf47f6bc3e42ad189a32248a709d31685e83ea5f"
     },
     {
       "path": "data/custom-instructions.json",
@@ -356,8 +351,8 @@
     },
     {
       "path": "electron/asset-repair.cjs",
-      "size": 60284,
-      "sha256": "af875163d55cf4d0a159ab25bff253404372083f0edf1aa2c0fe9e501d8d03b2"
+      "size": 34334,
+      "sha256": "81cda46fe5d400620c1e815c29421cdc1bacf1f37128431e80cb0610c19494db"
     },
     {
       "path": "electron/dev-mode.cjs",
@@ -386,13 +381,13 @@
     },
     {
       "path": "electron/main.cjs",
-      "size": 134246,
-      "sha256": "c9e613311bb92edc21a059547242d130b61009ade5b3c469dad3049ec7287d7a"
+      "size": 123512,
+      "sha256": "0164e5d9793e59219bf11111917e032121058f4d8bc5a414656d4daddeaeeb80"
     },
     {
       "path": "electron/preload.cjs",
-      "size": 8994,
-      "sha256": "da503cbe03fe32467519edbe1595466b8183c4d4dfd8fe9edde58d5a5e2a82cd"
+      "size": 8696,
+      "sha256": "4378ec94c7b5363b6fc660a15a5655631b7fac6d912d2a6bf5cd05affc6656fe"
     },
     {
       "path": "electron/prompt-builders.cjs",
@@ -406,13 +401,13 @@
     },
     {
       "path": "electron/updater.cjs",
-      "size": 20005,
-      "sha256": "5f6c6260370e007fa3d23df32cb0e5fd6caf6aeb54b5ba40d917702bbfb49e8b"
+      "size": 26367,
+      "sha256": "d9f38d8035a5d54eb38c6bae4eaf56ac4fce6e7350d414f8e3dc5d9bf5b70da7"
     },
     {
       "path": "package.json",
       "size": 1693,
-      "sha256": "42d468ea52096bf6946ba5a865b9e5e040121c2a66958c908c6b3e9a077d17ac"
+      "sha256": "195526499bc82461ee934842c9280a13376af60588a2e2b782aabef06310bed8"
     },
     {
       "path": "tools/gen-update-config.cjs",
@@ -426,14 +421,9 @@
     },
     {
       "path": "tools/video-gateway.cjs",
-      "size": 59741,
-      "sha256": "b28c39efd1c5fccd5c5a70bdb7dd100096b603b5b77448f9e124117dc5b2e8ca"
-    },
-    {
-      "path": "tools/episode-concat.cjs",
-      "size": 9129,
-      "sha256": "c956bebdc1b924826c83da986dcf4424c53b58986cf0898bb867d50d70a0d4a3"
+      "size": 49481,
+      "sha256": "3600043eb1065a08215eb7911647b469b95f3beceea281f1d8ed078344ecd17e"
     }
   ],
-  "sig": "d6c53fae300efe3032610b9aa566f79cdbfcb14fe116cdc10169f53e33faa94b"
+  "sig": "d6899fd9f18161f472d66654eee46ad90728a8de89363a01a082ced1e9971625"
 }

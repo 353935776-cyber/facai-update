@@ -93,6 +93,20 @@
 
   panel.appendChild(title); panel.appendChild(rows); panel.appendChild(hint);
   panel.appendChild(result); panel.appendChild(btn);
+
+  /* 源诊断：客户说「更新不了」时，让他点这里把结果截图发来，
+   * 一眼能看出是连不上、被劫持，还是某个源还在缓存旧清单。 */
+  var canDiag = typeof api.updateDiag === 'function';
+  var diagLink = mk('div', {
+    marginTop: '9px', fontSize: '12px', color: C.dim, cursor: 'pointer',
+    textAlign: 'center', display: canDiag ? 'block' : 'none',
+  }, '更新源诊断');
+  var diagBox = mk('div', {
+    marginTop: '6px', fontSize: '11px', lineHeight: '1.65', color: C.dim,
+    maxHeight: '148px', overflowY: 'auto', display: 'none',
+  });
+  panel.appendChild(diagLink); panel.appendChild(diagBox);
+
   panel.appendChild(cfgLink); panel.appendChild(cfgBox);
 
   var fab = mk('div', {
@@ -129,7 +143,10 @@
       if (info.configured) {
         var src = { env: '环境变量', userData: '本机配置', bundle: '随包配置', builtin: '内置地址' }[info.source] || info.source || '已配置';
         lineSrc.textContent = '更新源：' + src +
-          (info.urls && info.urls.length > 1 ? '（' + info.urls.length + ' 个，自动切换）' : '');
+          (function () {
+            var n = info.sources || (info.urls && info.urls.length) || 0;
+            return n > 1 ? '（' + n + ' 个，自动切换到可用的）' : '';
+          })();
         setDot(C.ok);
         hint.style.display = 'none';
         hint.textContent = '';
@@ -233,6 +250,47 @@
       cfgSaving = false;
       cfgBtn.textContent = '保存并立即检查';
       cfgBtn.disabled = false;
+    });
+  };
+
+  var diagBusy = false;
+  diagLink.onclick = function () {
+    if (!canDiag || diagBusy) return;
+    if (diagBox.style.display === 'block' && diagBox.childNodes.length) {
+      diagBox.style.display = 'none';
+      diagLink.textContent = '更新源诊断';
+      return;
+    }
+    diagBusy = true;
+    diagBox.style.display = 'block';
+    diagBox.textContent = '正在并发探测所有更新源…';
+    diagLink.textContent = '正在探测…';
+    Promise.resolve(api.updateDiag()).then(function (r) {
+      var x = (r && r.data) ? r.data : (r || {});
+      var list = x.rows || [];
+      diagBox.textContent = '';
+      if (!list.length) { diagBox.textContent = '没有可探测的更新源'; return; }
+      var okN = 0;
+      list.forEach(function (row) { if (row.ok) okN++; });
+      var head = document.createElement('div');
+      head.style.color = okN ? C.ok : C.err;
+      head.style.marginBottom = '2px';
+      head.textContent = '可用 ' + okN + '/' + list.length + ' 个源 · 最慢 ' + (x.elapsed || 0) + 'ms';
+      diagBox.appendChild(head);
+      list.forEach(function (row) {
+        var d = document.createElement('div');
+        d.style.marginTop = '3px';
+        d.style.color = row.ok ? C.ok : C.err;
+        d.textContent = (row.ok ? '✓ ' : '✗ ') + String(row.host || '').slice(0, 28) +
+          ' · ' + row.ms + 'ms · ' +
+          (row.ok ? ('v' + row.version) : String(row.error || '失败').slice(0, 34));
+        diagBox.appendChild(d);
+      });
+    }).catch(function (e) {
+      diagBox.textContent = '诊断失败：' + ((e && e.message) || e);
+    }).then(function () {
+      diagBusy = false;
+      diagLink.textContent = '重新诊断';
     });
   };
 
