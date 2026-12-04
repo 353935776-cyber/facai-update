@@ -50,6 +50,11 @@ const electronAPI = {
   jimeng: {
     cancelVideo: invoke('jimeng:cancelVideo'),
   },
+  jianying: {
+    resolveDraftRoot: invoke('jianying:resolveDraftRoot'),
+    buildEpisodeMp4: invoke('jianying:buildEpisodeMp4'),
+    revealPath: invoke('jianying:revealPath'),
+  },
   chatroom: {
     loadStore: invoke('chatroom:loadStore'),
     saveStore: invoke('chatroom:saveStore'),

@@ -1,9 +1,14 @@
 {
-  "version": "1.0.21",
-  "notes": "1.0.21：修复导入后角色/场景/道具显示 role_xxx 空壳（只补名、不跨集补描述词）；修复自定义 Gemini 中转聊天报「模型返回为空」；移除设置页 API 平台配置面板；国内网络自动更新；每集完全独立；账号备份/恢复支持 txt",
-  "pubDate": "2026-11-16T10:45:46.010Z",
+  "version": "1.0.30",
+  "notes": "推理模型新增自定义供应商（OpenAI 兼容，url/key/model 自由配置）；修复自定义通道 /v1 拼接与模型名解析",
+  "pubDate": "2026-12-04T09:00:43.375Z",
   "fileBase": "files/",
   "files": [
+    {
+      "path": "app/asset-name-guard.js",
+      "size": 8614,
+      "sha256": "527b117039e50d3571e01eaab3ad886d90a98496b19abfaefdda3320bfd81fbd"
+    },
     {
       "path": "app/assets/banana-B3i94Uiq.js",
       "size": 12856,
@@ -16,8 +21,8 @@
     },
     {
       "path": "app/assets/ChatRoomView-BEHWzUiz.js",
-      "size": 2226805,
-      "sha256": "d841fa1746bd102f5a1582c40d3852a1401cb1c8847b154044a6474be5dec445"
+      "size": 2229532,
+      "sha256": "d9ca3068b495c95aef916ade4227200e15370fbec0bea3bf76aaa35a3baa1f00"
     },
     {
       "path": "app/assets/chatSkills-CcRzo5Df.js",
@@ -41,13 +46,13 @@
     },
     {
       "path": "app/assets/DoubaoWorkbenchView-DaTSxDZR.js",
-      "size": 27170,
-      "sha256": "63b6c5046d4652d9644546ef58cd87740d4cf131fb889954ca94463ff8c99b6f"
+      "size": 28520,
+      "sha256": "e2d9d35d73590369d8ad196ff8fb35f83932338db6f4385c23f298f57c44b289"
     },
     {
       "path": "app/assets/DoubaoWorkbenchView-nmkGv5Kf.css",
-      "size": 14672,
-      "sha256": "ee9fd36667814d7d4effc304f350b99c31b830ad64528a15b0442e9e43478f5f"
+      "size": 14751,
+      "sha256": "32213679faac1758010e2f52b83c1e3a097ae2504cbeb7a1acd403ee37ed5217"
     },
     {
       "path": "app/assets/EpisodeListView-ByxoZ2xy.js",
@@ -66,8 +71,8 @@
     },
     {
       "path": "app/assets/index--A2QUzi9.js",
-      "size": 852957,
-      "sha256": "cb752b2cd1f8952d2048036891136aa246667d392f20cb981a02bf20cdb65fff"
+      "size": 855371,
+      "sha256": "6182cd719d660e59ab71df2a8baf5422b545d15cf7cf4af00e0076a45b1bc9f2"
     },
     {
       "path": "app/assets/index-BkTd7tXu.css",
@@ -251,8 +256,8 @@
     },
     {
       "path": "app/assets/SoftwareSettingView-Cc0TKEsZ.js",
-      "size": 147054,
-      "sha256": "fb98c30fedad73f8a121f2f22fb41992d7582d3089dbb70935a9b9ffc6ef259f"
+      "size": 148793,
+      "sha256": "ba44bdcf3a7642ce6e60ee590f6de705c472f59d73c0d83e31b6e85bec5dd303"
     },
     {
       "path": "app/assets/StoryboardWorkbenchView-BEsnD981.css",
@@ -261,8 +266,8 @@
     },
     {
       "path": "app/assets/StoryboardWorkbenchView-CD3VF2eP.js",
-      "size": 779857,
-      "sha256": "36ee63efb9f1dd1cb927fe1c442796f0cb54f1b323864b3a1ef5ce86eade1ee5"
+      "size": 788591,
+      "sha256": "13b3fe97f172357e65f854260d7980bcd756a575a78a43ec1d33823af343b584"
     },
     {
       "path": "app/assets/style-panel-v2.js",
@@ -351,8 +356,8 @@
     },
     {
       "path": "electron/asset-repair.cjs",
-      "size": 34334,
-      "sha256": "81cda46fe5d400620c1e815c29421cdc1bacf1f37128431e80cb0610c19494db"
+      "size": 60284,
+      "sha256": "af875163d55cf4d0a159ab25bff253404372083f0edf1aa2c0fe9e501d8d03b2"
     },
     {
       "path": "electron/dev-mode.cjs",
@@ -381,13 +386,13 @@
     },
     {
       "path": "electron/main.cjs",
-      "size": 123512,
-      "sha256": "0164e5d9793e59219bf11111917e032121058f4d8bc5a414656d4daddeaeeb80"
+      "size": 134323,
+      "sha256": "0f5d5d69db04353950005c59e657e77b7f2f1f90bc0a5cd781327b7777f659bd"
     },
     {
       "path": "electron/preload.cjs",
-      "size": 8696,
-      "sha256": "4378ec94c7b5363b6fc660a15a5655631b7fac6d912d2a6bf5cd05affc6656fe"
+      "size": 8878,
+      "sha256": "4cc3c3a2b96449cf2a05c72e9eb446c10bbc64b46f1cac80d73b774ada3cae37"
     },
     {
       "path": "electron/prompt-builders.cjs",
@@ -406,8 +411,13 @@
     },
     {
       "path": "package.json",
-      "size": 1693,
-      "sha256": "195526499bc82461ee934842c9280a13376af60588a2e2b782aabef06310bed8"
+      "size": 188,
+      "sha256": "237e154034999e0cdc3cbcfd4cbe220f1d58c281f6bac793aac3da3d979fcfb3"
+    },
+    {
+      "path": "tools/episode-concat.cjs",
+      "size": 9129,
+      "sha256": "c956bebdc1b924826c83da986dcf4424c53b58986cf0898bb867d50d70a0d4a3"
     },
     {
       "path": "tools/gen-update-config.cjs",
@@ -420,10 +430,25 @@
       "sha256": "ad636478c7808d167f42ad8050c9ee8a641ac8d8c190268247fe50d350f66068"
     },
     {
+      "path": "tools/upload-hotfix-api.cjs",
+      "size": 5663,
+      "sha256": "b81a079300c2730099ff20bd074308987c10c8ee5daf764acfa6c3f6f4ac94dd"
+    },
+    {
+      "path": "tools/upload-hotfix-to-github.cjs",
+      "size": 5994,
+      "sha256": "45b4fae3a6fcfb75f7ca9df9d08cf598007ddd57fef1789d257972472c04b505"
+    },
+    {
+      "path": "tools/upload-hotfix.bat",
+      "size": 608,
+      "sha256": "155e05c61617a443d818fe16ba5699f1abc846891e016040dadfe2cfd7954dc9"
+    },
+    {
       "path": "tools/video-gateway.cjs",
-      "size": 49481,
-      "sha256": "3600043eb1065a08215eb7911647b469b95f3beceea281f1d8ed078344ecd17e"
+      "size": 59741,
+      "sha256": "b28c39efd1c5fccd5c5a70bdb7dd100096b603b5b77448f9e124117dc5b2e8ca"
     }
   ],
-  "sig": "d6899fd9f18161f472d66654eee46ad90728a8de89363a01a082ced1e9971625"
+  "sig": "40266930ab1a895c81653779709e97455c2dbd6e11ddfb6c24d93acfb53eb92e"
 }

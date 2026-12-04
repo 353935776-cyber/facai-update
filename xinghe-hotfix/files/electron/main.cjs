@@ -71,11 +71,20 @@ if (!HAS_LOCK) {
 }
 app.on('second-instance', () => {
   try {
-    if (!win) return;
+    /* 窗口已经销毁但进程还活着（关窗时被「还有图片在传」拦下、用户选了继续等待，
+     * 或者渲染进程挂了）—— 这时候只 show() 是没用的，win 是个死对象，
+     * 用户看到的就是「双击图标没反应、软件打不开」。必须重新建一个窗口。 */
+    if (!win || win.isDestroyed()) {
+      log('[instance] 已有进程但没有窗口，重建主窗口');
+      createWindow();
+      return;
+    }
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-  } catch { /* ignore */ }
+  } catch (e) {
+    log('[instance] 拉起窗口失败', (e && e.message) || e);
+  }
 });
 const PORT = Number(process.env.MJ_PORT || 17900);
 const PROXY_PORT = Number(process.env.MJ_PROXY_PORT || (PORT + 1));
@@ -732,6 +741,7 @@ function injectOverlays(wc) {
       } catch { /* 页面没就绪就算了，下次加载还会再试 */ }
     };
     inject('update-badge.js');
+    inject('asset-name-guard.js');
     if (devMode.enabled()) inject('dev-badge.js');
   });
 }
@@ -1070,7 +1080,107 @@ handle('doubao:getPath', () => doubaoHelper.getConfig());
 handle('doubao:openFolder', async () => {
   try { await shell.openPath(doubaoHelper.getConfig().dataDir); return true; } catch { return false; }
 });
-handle('asset:revealInFolder', (p) => { try { shell.showItemInFolder(String(p)); } catch { /* ignore */ } return true; });
+/* 前端调用是 revealInFolder({filePath}) 且判定返回值里的 success；
+ * 旧实现按字符串接收、只返回 true → 每次点「打开文件目录/打开目录」都弹「打开目录失败」。
+ * 这里统一解析 xingyuan-file://、file://、绝对路径、带 ?cv= 缓存参数、数据目录相对路径，
+ * 再按「文件 → 定位文件；目录 → 打开目录；文件已不在 → 打开父目录」处理。 */
+function toLocalFilePath(raw) {
+  let s = (raw && typeof raw === 'object')
+    ? String(raw.filePath || raw.path || raw.url || raw.src || '')
+    : String(raw == null ? '' : raw);
+  s = s.trim();
+  if (!s) return { ok: false, message: '未获取到文件路径' };
+  if (/^https?:\/\//i.test(s)) return { ok: false, message: '这是网络文件，没有本地目录' };
+  if (/^xingyuan-file:/i.test(s)) {
+    s = resolveXingyuanPath(s) || '';
+    if (!s) return { ok: false, message: '无法解析本地路径' };
+  } else {
+    const q = s.search(/[?#]/);
+    if (q >= 0) s = s.slice(0, q);
+    if (/^file:\/\//i.test(s)) {
+      s = s.replace(/^file:\/{1,3}/i, '');
+      try { s = decodeURIComponent(s); } catch { /* 保留原样 */ }
+      if (/^\/[A-Za-z]:/.test(s)) s = s.slice(1);
+    }
+    s = s.replace(/\//g, '\\');
+  }
+  if (!path.isAbsolute(s)) {
+    const cands = [path.join(DATA_DIR, s), path.join(DATA_DIR, 'assets', s), path.join(APP_ROOT, s)];
+    const hit = cands.find((c) => { try { return fs.existsSync(c); } catch { return false; } });
+    s = hit || cands[0];
+  }
+  return { ok: true, path: s };
+}
+async function revealInFolder(arg) {
+  const r = toLocalFilePath(arg);
+  if (!r.ok) return { success: false, message: r.message };
+  const target = r.path;
+  try {
+    if (fs.existsSync(target)) {
+      const st = fs.statSync(target);
+      if (st.isDirectory()) { await shell.openPath(target); return { success: true, path: target }; }
+      shell.showItemInFolder(target);
+      return { success: true, path: target };
+    }
+    const parent = path.dirname(target);
+    if (fs.existsSync(parent)) {
+      await shell.openPath(parent);
+      return { success: true, path: parent, message: '文件已不在，已打开所在目录' };
+    }
+    return { success: false, message: '目录不存在：' + parent };
+  } catch (err) {
+    return { success: false, message: String((err && err.message) || err) };
+  }
+}
+handle('asset:revealInFolder', (arg) => revealInFolder(arg));
+
+/* ---------- 剪映：草稿目录探测 + 整集按序合成 ----------
+ * 剪映 6.0 起 draft_content.json 是加密的，第三方写的明文草稿 8.x 根本不认，
+ * 所以「导出草稿」在新版剪映里等于没写。真正稳的交付物是：按分镜顺序把整集拼成一个 mp4，
+ * 进剪映只导这一个文件，顺序天然正确，也不会随剪映升级失效。
+ */
+function detectJianyingDraftRoot() {
+  const cands = [
+    path.join(process.env.LOCALAPPDATA || '', 'JianyingPro', 'User Data', 'Config', 'globalSetting'),
+    path.join(process.env.APPDATA || '', 'JianyingPro', 'User Data', 'Config', 'globalSetting'),
+  ];
+  for (const f of cands) {
+    try {
+      const txt = fs.readFileSync(f, 'utf8');
+      const m = txt.match(/^currentCustomDraftPath=(.+)$/m);
+      if (m && m[1].trim()) return m[1].trim().replace(/\\\\/g, '\\');
+    } catch { /* 没装剪映或读不到，走前端配置 */ }
+  }
+  return '';
+}
+
+handle('jianying:resolveDraftRoot', () => ({
+  success: true,
+  data: { platform: process.platform, path: detectJianyingDraftRoot() },
+}));
+
+handle('jianying:buildEpisodeMp4', async (arg = {}) => {
+  const draftDir = String((arg && arg.draftDir) || '').trim();
+  if (!draftDir) return { success: false, message: '缺少草稿目录' };
+  if (!fs.existsSync(draftDir)) return { success: false, message: '草稿目录不存在：' + draftDir };
+  const { concat } = require(path.join(__dirname, '..', 'tools', 'episode-concat.cjs'));
+  const r = await concat(draftDir, (arg && arg.out) || '', String((arg && arg.name) || path.basename(draftDir)));
+  log('[jianying] 整集合成', r.count, '镜', r.mode, `${r.duration}s`, r.sizeMb + 'MB', r.out);
+  return {
+    success: true,
+    data: {
+      path: r.out,
+      count: r.count,
+      mode: r.mode,
+      mixed: r.mixed,
+      seconds: r.seconds,
+      duration: r.duration,
+      sizeMb: r.sizeMb,
+    },
+  };
+});
+
+handle('jianying:revealPath', (p) => revealInFolder(p));
 /* asset.download({url,kind,entityId}) → {success,data:{filePath}}；importLocal({sourcePath,...}) 同理 */
 function assetDir(kind, entityId) {
   const safe = (s) => String(s || '').replace(/[\\/:*?"<>|]+/g, '_').replace(/^\.+/, '') || 'misc';
@@ -1170,7 +1280,93 @@ handle('asset:delete', (p) => { try { fs.unlinkSync(String(p || '')); } catch { 
 const JOBS_FILE = path.join(DATA_DIR, 'jobs.json');
 function loadJobs() { const j = readJson(JOBS_FILE, { jobs: [] }); return Array.isArray(j.jobs) ? j.jobs : []; }
 function saveJobs(list) { writeJson(JOBS_FILE, { jobs: list }); }
-handle('job:list', () => ({ success: true, data: loadJobs() }));
+
+/* 备份 jobs.json（同一 tag 只留最近 5 份，避免备份目录越滚越大） */
+function backupJobsFile(tag) {
+  try {
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const dst = path.join(DATA_DIR, `jobs.json.bak-${tag}-${stamp}.json`);
+    if (!fs.existsSync(dst)) fs.copyFileSync(JOBS_FILE, dst);
+    const prefix = `jobs.json.bak-${tag}-`;
+    const olds = fs.readdirSync(DATA_DIR)
+      .filter((n) => n.startsWith(prefix))
+      .sort()
+      .slice(0, -5);
+    for (const n of olds) { try { fs.unlinkSync(path.join(DATA_DIR, n)); } catch { /* ignore */ } }
+  } catch { /* 备份失败不阻断主流程 */ }
+}
+
+/**
+ * 唯一的数据出口：所有剧集都过一遍「资产身份归一化 + 分镜引用对齐」。
+ * 读（job:list）、写（job:create）、启动迁移都走这里，避免只在某一个入口
+ * 打补丁、换个页面/换台机器又复现（1.0.22）。
+ */
+function normalizeJobsInPlace(jobs) {
+  const report = { fixed: [], desc: [], derived: [], relinked: [], created: [], dangling: [], changed: false, errors: 0 };
+  let mod = null;
+  try { mod = require('./asset-repair.cjs'); } catch { return report; }
+  if (!mod || typeof mod.normalizeEpisodeAssets !== 'function') return report;
+  const eps = (Array.isArray(jobs) ? jobs : []).filter((x) => x && x.kind === 'episode' && x.script_json);
+  for (const job of eps) {
+    const siblings = eps.filter((x) => {
+      if (x === job) return false;
+      const a = String(x.parentId || x.parent_id || '');
+      const b = String(job.parentId || job.parent_id || '');
+      return !a || !b || a === b;
+    });
+    try {
+      const r = mod.normalizeEpisodeAssets(job, siblings);
+      if (r.changed) report.changed = true;
+      report.fixed.push(...r.names.fixed);
+      report.desc.push(...((r.desc && r.desc.filled) || []));
+      report.derived.push(...((r.derived && r.derived.filled) || []));
+      report.relinked.push(...r.refs.relinked);
+      report.created.push(...r.refs.created);
+      report.dangling.push(...r.refs.dangling);
+    } catch (e) {
+      report.errors += 1;
+      log('[asset] 归一化失败', job.id, (e && e.message) || e);
+    }
+  }
+  return report;
+}
+function logNormalizeReport(tag, r) {
+  if (!r || !r.changed) return;
+  log(`[asset] ${tag}归一化`, JSON.stringify({
+    补名: r.fixed.length, 补描述: (r.desc || []).length,
+    分镜兜底描述: (r.derived || []).length, 改引用: r.relinked.length,
+    补空资产: r.created.length, 仍悬空: r.dangling.length,
+  }));
+  if (r.fixed.length) log('[asset] 补名明细', r.fixed.slice(0, 12).join(' '));
+  if ((r.desc || []).length) log('[asset] 补描述明细', r.desc.slice(0, 12).join(' '));
+  if ((r.derived || []).length) log('[asset] 分镜兜底描述明细', r.derived.slice(0, 12).join(' '));
+  if (r.relinked.length) log('[asset] 引用明细', r.relinked.slice(0, 12).join(' '));
+  if (r.created.length) log('[asset] 新增占位资产', r.created.slice(0, 12).join(' '));
+}
+/* job:list 每次进页面都会调；100 集时全量扫提示词有开销。
+ * 用 jobs.json 的 mtime+size 做戳，没变过就直接返回，只在写盘后归一化一次。 */
+let lastNormStamp = '';
+function jobsFileStamp() {
+  try { const st = fs.statSync(JOBS_FILE); return `${st.mtimeMs}:${st.size}`; } catch { return ''; }
+}
+handle('job:list', () => {
+  const jobs = loadJobs();
+  const stamp = jobsFileStamp();
+  if (stamp && stamp === lastNormStamp) return { success: true, data: jobs };
+  try {
+    const r = normalizeJobsInPlace(jobs);
+    if (r.changed) {
+      backupJobsFile('before-normalize');
+      saveJobs(jobs);
+      logNormalizeReport('读取时', r);
+    }
+    lastNormStamp = jobsFileStamp();
+    if (r.dangling.length) log('[asset] 分镜引用了表里没有的实体', `${r.dangling.length} 条`, r.dangling.slice(0, 8).join(' '));
+  } catch (e) {
+    log('[job:list] 归一化失败，按原样返回', (e && e.message) || e);
+  }
+  return { success: true, data: jobs };
+});
 
 /* 兜底图挂回资产表：按提示词里出现的资产名匹配。
  * 批量生图在前端「下载失败就直接 return、还不报错」，这里的兜底能把它救回来。 */
@@ -1262,6 +1458,23 @@ handle('job:create', (job) => {
     if (guarded.cleared.length) log('[asset] 清除跨集带入图片', guarded.cleared.join(' '));
     if (guarded.renamed.length) log('[asset] 回填空壳资产名', guarded.renamed.join(' '));
     if (guarded.unresolved.length) log('[asset] 未能补名的资产（保留编号）', guarded.unresolved.join(' '));
+    /* 写完再走一遍统一归一化：补齐历史空壳行 + 把分镜 role_ids 对齐到本集资产表。
+     * 有些页面保存的是旧内存对象，只靠上面的「新增条目」规则修不到已存在的空壳。 */
+    const { normalizeEpisodeAssets } = require('./asset-repair.cjs');
+    const siblings = all.filter((x) => String(x && x.id) !== id);
+    const norm = normalizeEpisodeAssets(saved, siblings);
+    if (norm.changed) {
+      logNormalizeReport('保存时', {
+        changed: true,
+        fixed: norm.names.fixed,
+        desc: (norm.desc && norm.desc.filled) || [],
+        derived: (norm.derived && norm.derived.filled) || [],
+        relinked: norm.refs.relinked,
+        created: norm.refs.created,
+        dangling: norm.refs.dangling,
+      });
+    }
+    if (norm.refs.dangling.length) log('[asset] 分镜引用了表里没有的实体', norm.refs.dangling.slice(0, 8).join(' '));
   } catch (err) {
     log('[job:create] 本集归并/跨集隔离失败', (err && err.message) || err);
   }
@@ -1890,6 +2103,7 @@ function gatewayFromSettings() {
     gpt: { url: s.gptUrl, key: s.gptKey || s.gptApiKey, model: s.gptModel },
     claude: { url: s.claudeUrl, key: s.claudeKey || s.claudeApiKey, model: s.claudeModel },
     deepseek: { url: s.deepseekUrl, key: s.deepseekApiKey, model: s.deepseekModel },
+    custom: { url: s.customUrl, key: s.customApiKey, model: s.customModel },
   };
   return table[prov] || table.gemini || {};
 }
@@ -2229,7 +2443,18 @@ app.on('before-quit', (e) => {
   } catch {
     leave = true; /* 弹窗本身出错就别拦着用户了 */
   }
-  if (leave) { quitConfirmed = true; app.quit(); }
+  if (leave) { quitConfirmed = true; app.quit(); return; }
+  /* 选了「继续等待」但窗口已经被关掉了：把窗口拉回来，别留一个没有界面的僵尸进程。
+   * 否则之后每次双击图标都只会提示「已有实例在运行」，看起来就是软件打不开。 */
+  try {
+    if (!win || win.isDestroyed()) {
+      createWindow();
+    } else {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    }
+  } catch { /* 拉不起来也不阻断，用户还能从任务管理器结束 */ }
 });
 app.on('will-quit', stopAllHelpers);
 // 被拦下来的那一次不能停后台助手，否则等于「假退出」，再点生成就起不来
@@ -2345,27 +2570,32 @@ app.whenReady().then(async () => {
     const r = repairJobs(loadJobs());
     /* 补图片引用：不同页面写盘时字段不统一，imageUrl 常被抹空 → 卡片没缩略图 */
     const f = fillAssetRefs(r.jobs, path.join(DATA_DIR, 'assets'));
-    if (r.changed || f.changed) {
-      try {
-        const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-        fs.copyFileSync(JOBS_FILE, path.join(DATA_DIR, `jobs.json.bak-before-assetrepair-${stamp}`));
-      } catch { /* 备份失败不阻断启动 */ }
+    /* 统一归一化：历史空壳（name=role_xxx）+ 分镜里指向不存在实体的引用，
+     * 启动时一次性修干净，之后读写都会保持。1.0.22 */
+    const n = normalizeJobsInPlace(f.jobs);
+    if (r.changed || f.changed || n.changed) {
+      backupJobsFile('before-assetrepair');
       saveJobs(f.jobs);
       log('[asset-repair] 回填完成', JSON.stringify({ ...r.stats, refs: f.stats }));
+      logNormalizeReport('启动', n);
     }
+    if (n.dangling.length) log('[asset] 分镜引用了表里没有的实体（未能自动补）', `${n.dangling.length} 条`, n.dangling.slice(0, 12).join(' '));
     /* 自检：日志里出现这条就说明还有「名字是编号」的资产（角色设置会显示 role_xxx）。
      * 正常情况下回填后应为 0；留着方便客户反馈时一眼定位。 */
     try {
       const audit = [];
+      const noDesc = [];
       for (const job of f.jobs) {
         for (const field of ['updated_roles', 'updated_scenes', 'updated_props']) {
           for (const it of ((job.script_json || {})[field] || [])) {
             const nm = String((it && it.name) || '').trim();
             if (!nm || looksLikeId(nm)) audit.push(`ep${job.episodeNo || '?'}:${field}:${nm || '(空)'}`);
+            if (!String((it && it.description) || '').trim()) noDesc.push(`ep${job.episodeNo || '?'}:${field}:${nm || '?'}`);
           }
         }
       }
       if (audit.length) log('[asset-audit] 仍有未命名资产', `${audit.length} 条`, audit.slice(0, 12).join(' '));
+      if (noDesc.length) log('[asset-audit] 空描述资产', `${noDesc.length} 条`, noDesc.slice(0, 12).join(' '));
     } catch { /* 自检失败不影响启动 */ }
   } catch (e) {
     log('[asset-repair] 跳过', (e && e.message) || e);
