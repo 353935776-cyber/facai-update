@@ -1,7 +1,7 @@
 {
-  "version": "1.0.30",
-  "notes": "推理模型新增自定义供应商（OpenAI 兼容，url/key/model 自由配置）；修复自定义通道 /v1 拼接与模型名解析",
-  "pubDate": "2026-12-04T09:00:43.375Z",
+  "version": "1.0.31",
+  "notes": "修复：参考图较多时首帧图被截断未上传（网关上限 6→10 并加警告日志）",
+  "pubDate": "2026-12-04T09:40:41.935Z",
   "fileBase": "files/",
   "files": [
     {
@@ -412,7 +412,7 @@
     {
       "path": "package.json",
       "size": 188,
-      "sha256": "237e154034999e0cdc3cbcfd4cbe220f1d58c281f6bac793aac3da3d979fcfb3"
+      "sha256": "6c59979bd700594b4b25bbce45e41e433690d05eb1e768c158e5a04dd2debaaa"
     },
     {
       "path": "tools/episode-concat.cjs",
@@ -446,9 +446,9 @@
     },
     {
       "path": "tools/video-gateway.cjs",
-      "size": 59741,
-      "sha256": "b28c39efd1c5fccd5c5a70bdb7dd100096b603b5b77448f9e124117dc5b2e8ca"
+      "size": 60255,
+      "sha256": "ea27f3e217f28c7efa7b7835b4f26de5d0131e1143fe06fb8ff600ccf1a68361"
     }
   ],
-  "sig": "40266930ab1a895c81653779709e97455c2dbd6e11ddfb6c24d93acfb53eb92e"
+  "sig": "ea7f32d99d195f524ea848244686466fed3084af920c5e8d9db029a8810cd3b6"
 }
